@@ -1,0 +1,110 @@
+name: release
+
+# Build a universal macOS `bridge` binary on tag push and publish it as a
+# GitHub Release. The companion `scripts/bootstrap.sh` installer fetches
+# this tarball via the Releases API, so the public-repo assumption matters
+# (anonymous curl hits the API without a token).
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag name to publish as (e.g. v0.2.1). Required for manual runs."
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve tag
+        id: tag
+        run: |
+          if [ -n "${{ github.event.inputs.tag }}" ]; then
+            echo "name=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-release-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-release-
+
+      - name: Build aarch64 (Apple Silicon)
+        run: cargo build --release --target aarch64-apple-darwin --locked
+
+      - name: Build x86_64 (Intel)
+        run: cargo build --release --target x86_64-apple-darwin --locked
+
+      - name: lipo into universal binary
+        run: |
+          mkdir -p dist
+          lipo -create \
+            target/aarch64-apple-darwin/release/bridge \
+            target/x86_64-apple-darwin/release/bridge \
+            -output dist/bridge
+          chmod +x dist/bridge
+          file dist/bridge
+
+      - name: Ad-hoc codesign universal binary
+        # `lipo` output is linker-signed only. macOS TCC cannot reliably match
+        # a linker-signed binary against a Full Disk Access grant, so FDA
+        # appears granted in System Settings but chat.db reads still fail at
+        # runtime. Re-sign with an ad-hoc signature so the cdhash is stable
+        # and `codesign --verify` passes.
+        run: |
+          codesign -f -s - dist/bridge
+          codesign --verify --verbose dist/bridge
+          if codesign -dvvv dist/bridge 2>&1 | grep -q linker-signed; then
+            echo "ERROR: binary is still linker-signed after ad-hoc codesign" >&2
+            exit 1
+          fi
+
+      - name: Package tarball
+        run: |
+          cd dist
+          tar czf bridge-macos-universal.tar.gz bridge
+          shasum -a 256 bridge-macos-universal.tar.gz > SHA256SUMS
+          # Also hash the plist + toml so the bootstrap script can verify
+          # them if it ever wants to (currently unused; included for
+          # parity).
+          cp ../scripts/com.bridge.daemon.plist com.bridge.daemon.plist
+          cp ../bridge.toml.example bridge.toml.example
+          shasum -a 256 com.bridge.daemon.plist bridge.toml.example >> SHA256SUMS
+          ls -la
+
+      - name: Create / update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: ${{ steps.tag.outputs.name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/bridge-macos-universal.tar.gz
+            dist/SHA256SUMS
+            dist/com.bridge.daemon.plist
+            dist/bridge.toml.example

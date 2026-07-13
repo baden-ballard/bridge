@@ -1,0 +1,4 @@
+/target
+bridge.toml
+state.json
+.worktrees/

@@ -1,0 +1,30 @@
+[package]
+name = "bridge"
+version = "0.3.6"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+rusqlite = { version = "0.31", features = ["bundled"] }
+reqwest = { version = "0.12", features = ["json", "multipart", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+chrono = "0.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+dirs = "5"
+anyhow = "1"
+thiserror = "1"
+hmac = "0.12"
+sha2 = "0.10"
+hostname = "0.4"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+infer = "0.16"
+futures-util = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
+wiremock = "0.6"
+tokio = { version = "1", features = ["full", "test-util"] }

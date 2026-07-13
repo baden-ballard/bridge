@@ -1,0 +1,131 @@
+# Bridge — Local iMessage API
+# Watches for incoming texts, forwards to your apps, sends replies via Messages.app
+
+[server]
+port = 3847                    # Local HTTP API for sending messages
+host = "127.0.0.1"
+
+# --- Apps: each app gets inbound messages forwarded to its webhook ---
+# Add as many [[apps]] as you need. Each gets its own webhook and phone filter.
+
+[[apps]]
+name = "my-app"
+webhook_url = "https://my-app.vercel.app/api/webhooks/sms-inbound"
+auth_header = "Basic YOUR_TOKEN"
+# bypass_header = "vercel-bypass-token"   # Optional: Vercel preview protection bypass
+# phones = ["+15551234567"]               # Optional: only forward these numbers to this app
+
+# [[apps]]
+# name = "another-app"
+# webhook_url = "https://another.app/webhook"
+# auth_header = "Bearer token123"
+
+# --- Webhook signing (optional) ---
+# Bridge HMAC-signs outbound forwards with X-Bridge-Signature: sha256=<hex> so
+# the receiver can verify the payload came from Bridge. Prefer env var
+# BRIDGE_WEBHOOK_SECRET over the file. If unset, no signature is emitted.
+# [webhook]
+# secret = "your-shared-secret-with-the-consumer-app"  # optional; enables X-Bridge-Signature
+
+# --- Error alerts (optional) ---
+# Bridge POSTs a small JSON body to this webhook whenever something breaks:
+# an iMessage send fails, Bridge enters a degraded state (chat.db unreadable,
+# auth rejected, schema incompatible), or a webhook forward is dead-lettered.
+# Repeated alerts of the same kind are debounced to one per 5 minutes.
+#
+# Leave the block unset to disable alerting entirely — this is the default and
+# Bridge runs normally without it.
+#
+# Env override: BRIDGE_ALERT_WEBHOOK_URL wins over the file; an empty env value
+# is treated as unset. node_name defaults to the system hostname when unset,
+# override with BRIDGE_NODE_NAME for multi-Mac deployments.
+
+# [alerts]
+# webhook_url = "https://discord.com/api/webhooks/xxx/yyy"  # Discord / Slack / ntfy / custom
+# node_name   = "office-mini"                                # optional; falls back to hostname
+
+# --- BlueBubbles Server integration (optional but recommended) ---
+# When configured, Bridge routes features through BlueBubbles' private
+# API instead of GUI automation / osascript:
+#   - outbound group creation (POST /send-group) — atomic create+send
+#     via BB's chat/new, ~1s, deterministic. Falls back to GUI automation
+#     on BB failure.
+#   - outbound tapbacks/reactions (POST /react)
+#   - outbound typing indicator (POST /typing)
+#   - mark a chat as read (POST /mark-read)
+#   - inbound auto-read-receipts — calls BB's mark_read instead of
+#     `osascript open imessage://...`, eliminating the Messages.app
+#     foreground activation that otherwise fires on every inbound.
+#   - attachments, screen effects, and inline replies in POST /send.
+#
+# If this section is absent:
+#   - /react, /typing, /mark-read return 503 {"error":"bluebubbles not configured"}.
+#   - /send-group falls back to GUI automation (serialized through a mutex).
+#   - inbound auto-read-receipts use the legacy `open imessage://` path.
+#
+# Install: download BlueBubbles Server from https://bluebubbles.app, start
+# the server, set a password, and confirm it responds at the URL below.
+#
+# Tapbacks, typing, and group create all require the BlueBubbles Helper
+# ("Private API") to be enabled in the BB Server settings — otherwise the
+# server returns 4xx/5xx on those endpoints.
+
+# [bluebubbles]
+# server_url = "http://127.0.0.1:1234"
+# password   = "your-bluebubbles-password"
+
+# --- Supabase outbound polling (optional) ---
+# For apps that insert outbound messages into a Supabase DB table.
+# Bridge polls the table and sends them via Messages.app.
+# Remove this section if all your apps use the HTTP API instead.
+
+# [supabase]
+# url = "https://xxx.supabase.co"
+# service_role_key = "eyJ..."
+# phone_filter = "+15555550100"     # Optional: restrict polling to one number (testing only)
+
+# --- Global settings ---
+
+[filter]
+mode = "all"                    # "all" or "single"
+# target_phone = "+15551234567" # Required when mode = "single"
+
+[polling]
+chat_db_interval_ms = 2000     # How often to check for new messages
+supabase_interval_ms = 3000    # How often to poll Supabase (if configured)
+
+[paths]
+chat_db = "~/Library/Messages/chat.db"
+state_file = "~/.bridge/state.json"
+
+# --- HTTP API ---
+# Once Bridge is running, any app can send messages:
+#
+#   POST http://localhost:3847/send
+#   {"phone": "+15551234567", "text": "Hello!"}
+#
+#   POST http://localhost:3847/send-group
+#   {"phones": ["+15551234567", "+15555550100"], "text": "Hey everyone!"}
+#
+#   POST http://localhost:3847/react           (requires [bluebubbles])
+#   {"chat_guid": "iMessage;-;+15551234567",
+#    "target_message_id": "<message GUID>",
+#    "reaction": "loved"}
+#
+#   POST http://localhost:3847/typing          (requires [bluebubbles])
+#   {"chat_guid": "iMessage;-;+15551234567", "active": true}
+#
+#   GET http://localhost:3847/health
+#   {
+#     "ok": true,
+#     "version": "0.3.6",
+#     "uptime_s": 3621,
+#     "last_chat_db_poll_ago_s": 1,
+#     "last_outbound_send_ago_s": 47,
+#     "chat_db_readable": true,
+#     "webhook_reachable": true,
+#     "supabase_reachable": true,
+#     "outbound_queue_depth": 3,
+#     "dead_lettered_count": 0,
+#     "degraded_reason": null
+#   }

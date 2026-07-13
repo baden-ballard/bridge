@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+    launchd user-agent plist for the Bridge binary.
+    Installed by scripts/install-launchd.sh, which substitutes @HOME@ and
+    @BRIDGE_DIR@ with the user's actual paths.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.bridge.daemon</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>@BRIDGE_DIR@/target/release/bridge</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>@BRIDGE_DIR@</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Don't crash-loop faster than once per 10 seconds. -->
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <!-- macOS delivers SIGTERM for graceful shutdown; allow up to 10s for
+         the Bridge to drain in-flight work before escalating to SIGKILL. -->
+    <key>ExitTimeOut</key>
+    <integer>10</integer>
+
+    <key>ProcessType</key>
+    <string>Interactive</string>
+
+    <key>StandardOutPath</key>
+    <string>@HOME@/.bridge/bridge.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>@HOME@/.bridge/bridge.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/local/bin:/usr/bin:/bin:@HOME@/.cargo/bin</string>
+        <key>RUST_LOG</key>
+        <string>bridge=info</string>
+    </dict>
+</dict>
+</plist>
